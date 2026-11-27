@@ -1,0 +1,183 @@
+<title>龍虎河流儀</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* 版面：左側自選清單（溫度計） + 右側個股三張卡（龍虎線／週KD／河流圖）；手機改為上下堆疊 */
+:root{
+  --bg:#f3f4f1; --panel:#ffffff; --ink:#1d2321; --muted:#5f6b66; --line:#dde2de; --soft:#eaede9;
+  --accent:#1f5c4f; --accent-ink:#ffffff;
+  --up:#c8372d; --down:#1e8a4c;            /* 台股慣例：紅漲綠跌；紅色買訊、綠色賣訊 */
+  --dragon:#b8432f; --tiger:#2f6fa8;
+  --g0:#2f6fa8; --g1:#2c9a86; --g2:#c79a1e; --g3:#cf5a36;   /* 特價→昂貴，冷到熱 */
+  --g0bg:#e3edf7; --g1bg:#e0f2ee; --g2bg:#f7efd7; --g3bg:#f9e5dd;
+  --k:#1f5c4f; --d:#c79a1e; --shade:rgba(31,92,79,.07);
+  --font:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141917; --panel:#1c2220; --ink:#e6ebe8; --muted:#9aa7a1; --line:#2d3532; --soft:#242b28;
+  --accent:#6cc2ab; --accent-ink:#0f1513;
+  --up:#ff6b5e; --down:#4cc47f; --dragon:#ff7b63; --tiger:#6aa9e6;
+  --g0:#6aa9e6; --g1:#4cc7b0; --g2:#e3bd4e; --g3:#ff8a62;
+  --g0bg:#1d2d3d; --g1bg:#183330; --g2bg:#352d17; --g3bg:#3a2219;
+  --k:#6cc2ab; --d:#e3bd4e; --shade:rgba(108,194,171,.09); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141917; --panel:#1c2220; --ink:#e6ebe8; --muted:#9aa7a1; --line:#2d3532; --soft:#242b28;
+  --accent:#6cc2ab; --accent-ink:#0f1513;
+  --up:#ff6b5e; --down:#4cc47f; --dragon:#ff7b63; --tiger:#6aa9e6;
+  --g0:#6aa9e6; --g1:#4cc7b0; --g2:#e3bd4e; --g3:#ff8a62;
+  --g0bg:#1d2d3d; --g1bg:#183330; --g2bg:#352d17; --g3bg:#3a2219;
+  --k:#6cc2ab; --d:#e3bd4e; --shade:rgba(108,194,171,.09); color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+h1{font-size:1.5rem;margin:0;letter-spacing:.02em;text-wrap:balance}
+h1 small{font-size:.8rem;color:var(--muted);font-weight:400;margin-left:8px;letter-spacing:0}
+.status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.82rem;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.dot.live{background:var(--down)} .dot.snap{background:var(--g2)}
+.disclaimer{font-size:.82rem;color:var(--muted);background:var(--soft);border-radius:8px;padding:8px 12px}
+.layout{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+.card h2{font-size:1.05rem;margin:0 0 2px}
+.card .sub{font-size:.8rem;color:var(--muted);margin:0 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.spread{justify-content:space-between}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:6px 12px}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+input[type=text]{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 10px;width:9em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:5px 10px;font-size:.85rem}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.seg button+button{border-left:1px solid var(--line)}
+.wl{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
+.wl li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:10px 8px;border-top:1px solid var(--line);cursor:pointer;border-radius:6px}
+.wl li:hover{background:var(--soft)}
+.wl li[aria-selected="true"]{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.wl .nm{font-weight:700} .wl .id{color:var(--muted);font-size:.8rem;margin-left:6px;font-family:var(--mono)}
+.wl .px{text-align:right;font-size:.9rem}
+.wl .tags{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:6px}
+.wl .del{border:0;background:none;color:var(--muted);padding:0 4px;font-size:1rem;line-height:1}
+.up{color:var(--up)} .down{color:var(--down)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:.76rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.chip.buy{color:var(--up);border-color:color-mix(in srgb,var(--up) 45%,transparent)}
+.chip.sell{color:var(--down);border-color:color-mix(in srgb,var(--down) 45%,transparent)}
+.chip.neutral{color:var(--muted)}
+.g{font-weight:700;border:0;padding:2px 10px}
+.g0{background:var(--g0bg);color:var(--g0)} .g1{background:var(--g1bg);color:var(--g1)} .g2{background:var(--g2bg);color:var(--g2)} .g3{background:var(--g3bg);color:var(--g3)} .gx{background:var(--soft);color:var(--muted)}
+.thermo{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;margin:8px 0 4px;font-size:.75rem;text-align:center}
+.thermo span{padding:3px 0;border-radius:4px;opacity:.45}
+.thermo span.on{opacity:1;font-weight:700;outline:2px solid currentColor;outline-offset:-2px}
+.detail{display:flex;flex-direction:column;gap:16px;min-width:0}
+.hero{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline}
+.hero .big{font-size:1.9rem;font-weight:700}
+.hero .meta{color:var(--muted);font-size:.85rem}
+.kv{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:.85rem}
+.kv b{font-weight:500;color:var(--muted);margin-right:6px}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.summary .cell{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.summary .cell .lab{font-size:.75rem;color:var(--muted);letter-spacing:.04em}
+.read{font-size:.92rem;margin:10px 0 0;padding:10px 12px;border-radius:8px;background:var(--soft)}
+.read.buy{box-shadow:inset 3px 0 0 var(--up)} .read.sell{box-shadow:inset 3px 0 0 var(--down)} .read.neutral{box-shadow:inset 3px 0 0 var(--muted)}
+.chart{width:100%;overflow-x:auto}
+.chart svg{display:block;width:100%;height:auto;min-width:520px}
+svg text{fill:var(--muted);font-family:var(--mono);font-size:10px}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .cu{fill:var(--up);stroke:var(--up)} svg .cd{fill:var(--down);stroke:var(--down)}
+svg .wick-u{stroke:var(--up)} svg .wick-d{stroke:var(--down)}
+svg .lk{fill:none;stroke:var(--k);stroke-width:1.6} svg .ld{fill:none;stroke:var(--d);stroke-width:1.4;stroke-dasharray:4 3}
+svg .lp{fill:none;stroke:var(--ink);stroke-width:1.6}
+svg .hdr{stroke:var(--dragon);stroke-width:2;stroke-dasharray:6 4} svg .htg{stroke:var(--tiger);stroke-width:2;stroke-dasharray:6 4}
+svg .tdr{fill:var(--dragon);font-weight:500} svg .ttg{fill:var(--tiger);font-weight:500}
+svg .hz{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3;opacity:.6}
+svg .shade{fill:var(--shade)}
+svg .mb{fill:var(--up)} svg .ms{fill:var(--down)}
+svg .tb{fill:var(--up);font-weight:500;font-family:var(--font);font-size:11px} svg .ts{fill:var(--down);font-weight:500;font-family:var(--font);font-size:11px}
+svg .b0{fill:var(--g0);opacity:.28} svg .b1{fill:var(--g1);opacity:.28} svg .b2{fill:var(--g2);opacity:.28} svg .b3{fill:var(--g3);opacity:.28}
+svg .edge{fill:none;stroke:var(--panel);stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.78rem;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+table.lv{border-collapse:collapse;font-size:.85rem;width:100%;margin-top:10px}
+table.lv th,table.lv td{padding:5px 8px;border-top:1px solid var(--line);text-align:left}
+table.lv td.r{text-align:right}
+.fit{font-size:.85rem;margin-top:10px;padding:8px 12px;border-radius:8px;border:1px solid var(--line)}
+.fit.ok{border-color:color-mix(in srgb,var(--g1) 50%,transparent)} .fit.warn{border-color:color-mix(in srgb,var(--g2) 60%,transparent)} .fit.bad{border-color:color-mix(in srgb,var(--g3) 60%,transparent)}
+.fit ul{margin:4px 0 0;padding-left:1.2em}
+details.method{font-size:.88rem}
+details.method summary{cursor:pointer;font-weight:700}
+details.method p,details.method li{color:var(--muted)}
+.tv{height:420px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.tv iframe{width:100%;height:100%;border:0;display:block}
+a.pill{color:var(--accent);text-decoration:none;font-size:.82rem}
+svg .lup{fill:none;stroke:var(--up);stroke-width:1.6} svg .ldn{fill:none;stroke:var(--down);stroke-width:1.6}
+svg .hprev{stroke:var(--d);stroke-width:1.2} svg .vbar{fill:var(--muted);opacity:.55}
+table.ob td{position:relative}
+.obar{position:absolute;top:20%;height:60%;opacity:.18;max-width:90%} .obar.b{right:0;background:var(--up)} .obar.a{left:0;background:var(--down)}
+.msg{font-size:.82rem;color:var(--muted);min-height:1.2em}
+.msg.err{color:var(--g3)}
+.token{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.8rem;color:var(--muted)}
+.token input{width:14em}
+@media (prefers-reduced-motion:no-preference){.wl li{transition:background .15s}}
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>龍虎河流儀 <small>天龍地虎線 · 週KD買賣訊 · 本益比／淨值比河流圖</small></h1>
+    </div>
+    <div class="status" id="status"></div>
+  </header>
+  <div class="disclaimer">本工具的天龍／地虎線、週KD訊號與河流圖四等級，都是依公開股價與本益比、淨值比資料<strong>自行定義的演算法</strong>，並非 EZ輕鬆存股 APP 或任何老師的系統。結果僅供參考，不構成投資建議，自己的錢請自己判斷。</div>
+
+  <div class="layout">
+    <section class="card" aria-label="自選股">
+      <div class="row spread">
+        <h2>自選股溫度計</h2>
+        <div class="seg" role="group" aria-label="溫度計評估法" id="modeSeg">
+          <button type="button" data-mode="pb">淨值比</button><button type="button" data-mode="pe">本益比</button><button type="button" data-mode="wk">週KD</button>
+        </div>
+      </div>
+      <p class="sub">建議順序：淨值比 → 本益比 → 週KD。出現便宜、特價再入手，昂貴時調節或出場。</p>
+      <form class="row" id="addForm" autocomplete="off">
+        <input type="text" id="addId" inputmode="numeric" placeholder="股票代號，如 2454" aria-label="股票代號">
+        <button type="submit" class="primary">加入</button>
+        <button type="button" id="refreshBtn">更新資料</button>
+      </form>
+      <div class="msg" id="msg"></div>
+      <ul class="wl" id="wl" role="listbox" aria-label="自選股清單"></ul>
+      <details class="method" style="margin-top:12px">
+        <summary>即時資料設定</summary>
+        <p>資料來自 FinMind 開放資料（台灣證交所、櫃買中心公開資訊）。每次開啟網頁會自動抓取最新的每日收盤資料，可加入任何上市櫃股票；若網路連不上，會改用內建快照（2026/11/26）。免費用量約每小時 300 次，若不夠可到 FinMind 免費註冊取得 token 填在這裡。</p>
+        <div class="token"><label for="proxyUrl">盤中中轉服務網址</label><input type="text" id="proxyUrl" placeholder="https://xxx.workers.dev"></div>
+        <div class="token"><label for="tok">FinMind token（選填）</label><input type="text" id="tok" placeholder="不填也可使用"></div>
+      </details>
+    </section>
+
+    <div class="detail" id="detail"></div>
+  </div>
+
+  <section class="card">
+    <details class="method">
+      <summary>演算法怎麼定義（自行設計，可調整）</summary>
+      <ul>
+        <li><b>日 KD / 週 KD</b>：KD(9,3,3)。RSV＝(收盤−9期最低)/(9期最高−9期最低)×100，K＝前K×2/3＋RSV×1/3，D＝前D×2/3＋K×1/3。</li>
+        <li><b>天龍線</b>：最近 60 個交易日內，日 KD 在高檔（K 或 D ≥ 75）出現死亡交叉，取交叉當天與前 3 天的最高價。代表短線壓力／相對高檔。</li>
+        <li><b>地虎線</b>：最近 60 個交易日內，日 KD 在低檔（K 或 D ≤ 25）出現黃金交叉，取交叉當天與前 3 天的最低價。代表相對低檔／支撐。多次出現取最近一次。</li>
+        <li><b>龍虎靠近</b>：兩線價差 ≤ 6%。兩線中點落在 60 日高低區間的下 40% 為「低檔」、上 40% 為「高檔」。</li>
+        <li><b>週KD 訊號</b>：週 KD 在低檔（≤ 25）黃金交叉＝紅色買訊；在高檔（≥ 75）死亡交叉＝綠色賣訊。只看最近 120 個交易日內最新的一個訊號。</li>
+        <li><b>河流圖四等級</b>：取近 5 年每兩週一筆的本益比（或淨值比），以歷史分位數切級：低於 20 百分位＝特價、20～45＝便宜、45～75＝合理、高於 75＝昂貴。河流帶 = 倍數 × 當時每股盈餘（股價÷本益比）或每股淨值（股價÷淨值比）。</li>
+        <li><b>週KD 溫度計</b>：週 K 值 &lt; 20 特價、20～50 便宜、50～80 合理、≥ 80 昂貴。</li>
+        <li><b>河流圖適用性檢查</b>：景氣循環產業（鋼鐵、航運、營建、油電燃氣、化工、塑膠、水泥等）、金融股、近 5 年有虧損期、每股盈餘波動過大、歷史倍數區間過寬（最高/最低 &gt; 2.6 倍）都會提出警示。河流圖要穩定獲利、產業成熟、本益比呈波浪狀區間才準。</li>
+      </ul>
+    </details>
+  </section>
+</div>
