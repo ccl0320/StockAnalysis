@@ -638,6 +638,7 @@ async function loadIntraday(s) {
       const mt = r.meta || {};
       Object.assign(out, { price, vol, prev: mt.chartPreviousClose || mt.previousClose, last: mt.regularMarketPrice, hi: mt.regularMarketDayHigh, lo: mt.regularMarketDayLow });
       if (mt.regularMarketTime) { const tw = new Date((mt.regularMarketTime + 28800) * 1000).toISOString(); out.yTime = tw.slice(11, 19); out.yDate = tw.slice(0, 10).replace(/-/g, ''); }
+      out.realtime = !!c.value.realtime; out.bestBid = mt.bid || null; out.bestAsk = mt.ask || null;
       if (mt.regularMarketVolume) out.yVol = Math.round(mt.regularMarketVolume / 1000);
     }
   }
@@ -708,7 +709,8 @@ function drawIntraday(s, d) {
     }
     h += '<tr><td><b>' + bsum + '</b></td><td></td><td></td><td class="r"><b>' + asum + '</b></td></tr></tbody></table></div>';
   }
-  if (!d.ask) h += '<p class="msg">證交所五檔暫時無法取得，稍後會自動重試。</p>';
+  if (!d.ask) h += '<p class="msg">' + (d.bestBid ? '最佳買價 ' + fmtPrice(d.bestBid) + '・最佳賣價 ' + fmtPrice(d.bestAsk) + '。' : '') + '證交所五檔暫時無法取得，稍後會自動重試。</p>';
+  if (d.price && !d.realtime) h += '<p class="msg err">目前分時資料來自 Yahoo 國際版，約延遲 20 分鐘。</p>';
   h += '<p class="sub" style="margin-top:8px">分時資料來自 Yahoo 財經、五檔來自證交所基本市況報導，經你的中轉服務取得；可能有數秒延遲，下單請以券商軟體為準。</p>';
   body.innerHTML = h;
 }

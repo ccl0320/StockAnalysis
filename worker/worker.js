@@ -3,7 +3,7 @@
 // 只接受台股代號，不能被拿來代抓其他網站。
 //
 // 端點：
-//   /chart?id=2330&mkt=tse   → Yahoo 當日 1 分K（mkt=otc 為上櫃）
+//   /chart?id=2330&mkt=tse   → Yahoo 奇摩股市當日 1 分K 即時（mkt=otc 為上櫃）；失敗時退回 Yahoo 國際版
 //   /quote?id=2330&mkt=tse   → 證交所 MIS 即時報價與五檔
 
 const CORS = {
@@ -32,6 +32,34 @@ export default {
     try {
       if (url.pathname === '/chart') {
         const sym = id + (mkt === 'otc' ? '.TWO' : '.TW');
+        // 先用 Yahoo 奇摩股市（台股即時），失敗再退回 Yahoo 國際版（約延遲 20 分鐘）
+        try {
+          const r = await fetch('https://tw.stock.yahoo.com/_td-stock/api/resource/FinanceChartService.ApacLibraCharts;symbols=' + encodeURIComponent(JSON.stringify([sym])) + ';type=tick', {
+            headers: { 'User-Agent': UA, Accept: 'application/json', Referer: 'https://tw.stock.yahoo.com/quote/' + sym },
+          });
+          if (r.ok) {
+            const arr = await r.json();
+            const c = arr && arr[0] && arr[0].chart;
+            if (c && c.meta && c.timestamp) {
+              const q = c.quote || {}, ind = (c.indicators && c.indicators.quote && c.indicators.quote[0]) || {};
+              const n = x => (x == null || x === '' ? null : Number(x));
+              return json({
+                source: 'tw.stock.yahoo.com', realtime: true,
+                chart: { result: [{
+                  meta: {
+                    regularMarketPrice: n(q.price) || c.meta.regularMarketPrice,
+                    chartPreviousClose: n(q.previousClose) || c.meta.chartPreviousClose,
+                    regularMarketDayHigh: n(q.dayHighPrice), regularMarketDayLow: n(q.dayLowPrice),
+                    regularMarketOpen: n(q.openPrice), regularMarketVolume: n(q.volume),
+                    regularMarketTime: c.meta.regularMarketTime, bid: n(q.bid), ask: n(q.ask), marketStatus: q.marketStatus || null,
+                  },
+                  timestamp: c.timestamp,
+                  indicators: { quote: [{ close: ind.close || [], open: ind.open || [], high: ind.high || [], low: ind.low || [], volume: (ind.volume || []).map(v => (v == null ? null : v * 1000)) }] },
+                }] },
+              }, 200, 5);
+            }
+          }
+        } catch (e) { /* 改用備援來源 */ }
         const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + sym + '?interval=1m&range=1d', {
           headers: { 'User-Agent': UA, Accept: 'application/json' },
           cf: { cacheTtl: 15, cacheEverything: true },
