@@ -119,6 +119,10 @@ details.method p,details.method li{color:var(--muted)}
 .tv{height:420px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
 .tv iframe{width:100%;height:100%;border:0;display:block}
 a.pill{color:var(--accent);text-decoration:none;font-size:.82rem}
+svg .lup{fill:none;stroke:var(--up);stroke-width:1.6} svg .ldn{fill:none;stroke:var(--down);stroke-width:1.6}
+svg .hprev{stroke:var(--d);stroke-width:1.2} svg .vbar{fill:var(--muted);opacity:.55}
+table.ob td{position:relative}
+.obar{position:absolute;top:20%;height:60%;opacity:.18;max-width:90%} .obar.b{right:0;background:var(--up)} .obar.a{left:0;background:var(--down)}
 .msg{font-size:.82rem;color:var(--muted);min-height:1.2em}
 .msg.err{color:var(--g3)}
 .token{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.8rem;color:var(--muted)}
@@ -154,6 +158,7 @@ a.pill{color:var(--accent);text-decoration:none;font-size:.82rem}
       <details class="method" style="margin-top:12px">
         <summary>即時資料設定</summary>
         <p>資料來自 FinMind 開放資料（台灣證交所、櫃買中心公開資訊）。每次開啟網頁會自動抓取最新的每日收盤資料，可加入任何上市櫃股票；若網路連不上，會改用內建快照（2026/11/26）。免費用量約每小時 300 次，若不夠可到 FinMind 免費註冊取得 token 填在這裡。</p>
+        <div class="token"><label for="proxyUrl">盤中中轉服務網址</label><input type="text" id="proxyUrl" placeholder="https://xxx.workers.dev"></div>
         <div class="token"><label for="tok">FinMind token（選填）</label><input type="text" id="tok" placeholder="不填也可使用"></div>
       </details>
     </section>
@@ -407,6 +412,10 @@ function chart(o) {
           out += '<rect class="' + (upc ? 'cu' : 'cd') + '" x="' + (cx - bw / 2).toFixed(1) + '" y="' + Math.min(yo, yc).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, Math.abs(yc - yo)).toFixed(1) + '"/>';
         });
       }
+      if (it.type === 'bars') {
+        const bw = Math.max(0.6, xs * 0.8);
+        it.vals.forEach((v, i) => { if (!v) return; const yy = y(v); out += '<rect class="' + it.cls + '" x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0.5, top + p.h - yy).toFixed(1) + '"/>'; });
+      }
       if (it.type === 'line') {
         let d = '', pen = false;
         it.vals.forEach((v, i) => { if (v == null || !isFinite(v)) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + clamp(v).toFixed(1); pen = true; });
@@ -481,9 +490,7 @@ function renderDetail() {
     '<div class="summary">' +
     cell('① 淨值比河流', gradeChip(pb.grade), pb.fit) + cell('② 本益比河流', gradeChip(pe.grade), pe.fit) + cell('③ 週KD', gradeChip(wk.grade), toneChip(wk.tone, wk.state)) + cell('天龍／地虎', toneChip(dt.tone, dt.state), dt.dragon ? '天龍 ' + fmtPrice(dt.dragon.p) : dt.tiger ? '地虎 ' + fmtPrice(dt.tiger.p) : '') +
     '</div><p class="read ' + (usable.length && usable[0][1] <= 1 ? 'buy' : usable.length && usable[0][1] === 3 ? 'sell' : 'neutral') + '">' + esc(verdict) + '</p></section>';
-  // 盤中走勢：免費的盤中報價來源都不允許網頁直接讀取，先提供外部連結
-  h += '<section class="card"><div class="row spread"><div><h2>盤中即時走勢</h2><p class="sub">本工具使用每日收盤資料；盤中分時圖請開外部頁面</p></div>' +
-    '<a class="pill" href="https://tw.stock.yahoo.com/quote/' + encodeURIComponent(s.id) + '" target="_blank" rel="noopener">在 Yahoo股市看即時走勢 ↗</a></div></section>';
+  h += intraShell(s);
 
   // 卡1：天龍地虎
   const N = d.length, from = Math.max(0, N - 90), bars = d.slice(from), off = from;
@@ -543,6 +550,7 @@ function renderDetail() {
   }
   h += '<div class="fit ' + r.fitTone + '"><b>河流圖適用性：' + r.fit + '</b>' + (r.warns.length ? '<ul>' + r.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '<div style="color:var(--muted)">獲利與評價區間都算穩定，可以參考。</div>') + '</div></section>';
   el.innerHTML = h;
+  renderIntraday(s);
 
   function cell(lab, main, sub) { return '<div class="cell"><span class="lab">' + lab + '</span><span>' + main + '</span><span style="font-size:.78rem;color:var(--muted)">' + (sub || '') + '</span></div>'; }
 }
@@ -605,6 +613,111 @@ $('#tok').addEventListener('change', e => LS.set('token', e.target.value.trim())
   renderAll();
   // 嘗試即時更新（在 claude.ai 內會被擋下，改用快照）
   await refresh(st.watch.slice(), true);
+})();
+/* ===== 盤中即時：經由使用者自己部署的 Cloudflare Worker 中轉 ===== */
+const DEFAULT_PROXY = '';
+st.proxy = LS.get('proxy', DEFAULT_PROXY) || DEFAULT_PROXY;
+st.intra = {};
+const MINUTES = 271; // 09:00 ~ 13:30
+const MIN_LABELS = Array.from({ length: MINUTES }, (_, i) => { const m = 540 + i; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); });
+function mktOf(s) { return s.mkt === 'tpex' ? 'otc' : 'tse'; }
+function marketOpen() { const t = new Date(Date.now() + 8 * 3600e3), d = t.getUTCDay(), m = t.getUTCHours() * 60 + t.getUTCMinutes(); return d >= 1 && d <= 5 && m >= 525 && m <= 815; }
+
+async function loadIntraday(s) {
+  const base = st.proxy.replace(/\/+$/, ''), q = '?id=' + encodeURIComponent(s.id) + '&mkt=' + mktOf(s);
+  const [c, qt] = await Promise.allSettled([fetch(base + '/chart' + q).then(r => r.json()), fetch(base + '/quote' + q).then(r => r.json())]);
+  const out = { t: Date.now() };
+  if (c.status === 'fulfilled') {
+    const r = c.value && c.value.chart && c.value.chart.result && c.value.chart.result[0];
+    if (r && r.indicators && r.indicators.quote && r.indicators.quote[0]) {
+      const ts = r.timestamp || [], qq = r.indicators.quote[0];
+      const price = new Array(MINUTES).fill(null), vol = new Array(MINUTES).fill(0);
+      ts.forEach((t, i) => { const m = Math.floor(((t + 28800) % 86400) / 60) - 540; if (m < 0 || m >= MINUTES) return; if (qq.close[i] != null) price[m] = qq.close[i]; vol[m] += (qq.volume[i] || 0) / 1000; });
+      let last = null, lastIdx = -1; price.forEach((v, i) => { if (v != null) lastIdx = i; });
+      for (let i = 0; i <= lastIdx; i++) { if (price[i] == null) price[i] = last; else last = price[i]; }
+      const mt = r.meta || {};
+      Object.assign(out, { price, vol, prev: mt.chartPreviousClose || mt.previousClose, last: mt.regularMarketPrice, hi: mt.regularMarketDayHigh, lo: mt.regularMarketDayLow });
+    }
+  }
+  if (qt.status === 'fulfilled') {
+    const m = qt.value && qt.value.msgArray && qt.value.msgArray[0];
+    if (m) {
+      const num = x => { const v = parseFloat(x); return isFinite(v) && v > 0 ? v : null; };
+      const sp = x => String(x || '').split('_').filter(Boolean);
+      Object.assign(out, {
+        ask: sp(m.a).map(num), askv: sp(m.f).map(Number), bid: sp(m.b).map(num), bidv: sp(m.g).map(Number),
+        qLast: num(m.z) || (m.trade && num(m.trade.z)), qPrev: num(m.y), qHi: num(m.h), qLo: num(m.l), qOpen: num(m.o), qVol: +m.v || null, qTime: m.t || '', qDate: m.d || ''
+      });
+    }
+  }
+  if (!out.price && !out.ask) throw new Error('中轉服務沒有回傳資料，請確認網址是否正確。');
+  st.intra[s.id] = out; return out;
+}
+
+function intraShell(s) {
+  return '<section class="card" id="intraCard"><div class="row spread"><div><h2>盤中即時走勢</h2><p class="sub">1 分鐘分時・五檔掛單・開盤時間每 20 秒自動更新</p></div>' +
+    '<div class="row"><button type="button" id="intraReload">重新整理</button><a class="pill" href="https://tw.stock.yahoo.com/quote/' + encodeURIComponent(s.id) + '" target="_blank" rel="noopener">Yahoo股市 ↗</a></div></div>' +
+    '<div id="intraBody"><p class="msg">載入中…</p></div></section>';
+}
+
+function renderIntraday(s, force) {
+  const body = document.getElementById('intraBody'); if (!body) return;
+  if (!st.proxy) {
+    body.innerHTML = '<p class="read neutral">還沒設定盤中資料中轉服務。照 <a href="https://github.com/ccl0320/StockAnalysis#盤中即時走勢設定" target="_blank" rel="noopener">GitHub 上的說明</a> 部署一個免費的 Cloudflare Worker，把網址貼到左側「即時資料設定」裡的「盤中中轉服務網址」，這裡就會出現分時圖與五檔。</p>';
+    return;
+  }
+  const cached = st.intra[s.id];
+  if (cached) drawIntraday(s, cached);
+  if (force || !cached || Date.now() - cached.t > 20000) {
+    loadIntraday(s).then(d => { if (st.sel === s.id) drawIntraday(s, d); })
+      .catch(e => { if (st.sel === s.id && !st.intra[s.id]) body.innerHTML = '<p class="msg err">' + esc(e.message || '盤中資料載入失敗') + '</p>'; });
+  }
+}
+
+function drawIntraday(s, d) {
+  const body = document.getElementById('intraBody'); if (!body) return;
+  const last = d.qLast || d.last, prev = d.qPrev || d.prev, hi = d.qHi || d.hi, lo = d.qLo || d.lo;
+  const ch = last && prev ? last - prev : 0, cls = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
+  let h = '<div class="hero num" style="margin-bottom:6px"><span class="big ' + cls + '">' + fmtPrice(last) + '</span>' +
+    '<span class="' + cls + '">' + (ch > 0 ? '▲' : ch < 0 ? '▼' : '') + fmtPrice(Math.abs(ch)) + '（' + (prev ? (ch / prev * 100).toFixed(2) : '0.00') + '%）</span>' +
+    '<span class="meta">' + (d.qDate ? esc(d.qDate.slice(4, 6) + '/' + d.qDate.slice(6)) + ' ' : '') + esc(d.qTime || '') + (marketOpen() ? '・盤中' : '・已收盤') + '</span></div>' +
+    '<div class="kv num"><span><b>開盤</b>' + fmtPrice(d.qOpen) + '</span><span><b>最高</b><span class="up">' + fmtPrice(hi) + '</span></span><span><b>最低</b><span class="down">' + fmtPrice(lo) + '</span></span><span><b>昨收</b>' + fmtPrice(prev) + '</span><span><b>總量</b>' + (d.qVol ? d.qVol.toLocaleString('en-US') + ' 張' : '—') + '</span></div>';
+  if (d.price) {
+    const vals = d.price.filter(v => v != null).concat(prev ? [prev] : []);
+    let mn = Math.min(...vals), mx = Math.max(...vals); const pad = Math.max((mx - mn) * 0.12, prev * 0.002);
+    mn -= pad; mx += pad;
+    const vmax = Math.max(1, ...d.vol);
+    h += '<div class="chart">' + chart({
+      n: MINUTES, dates: MIN_LABELS, dfmt: x => x, label: '盤中分時走勢',
+      panels: [
+        { h: 220, min: mn, max: mx, items: [{ type: 'hline', v: prev, cls: 'hprev', tcls: '', label: '昨收 ' + fmtPrice(prev) }, { type: 'line', vals: d.price, cls: ch >= 0 ? 'lup' : 'ldn' }] },
+        { h: 60, min: 0, max: vmax * 1.1, fmt: v => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(Math.round(v)), ticks: [0, Math.round(vmax)], items: [{ type: 'bars', vals: d.vol, cls: 'vbar' }] }
+      ]
+    }) + '</div>';
+  }
+  if (d.ask && d.bid) {
+    const tot = (d.bidv || []).concat(d.askv || []).reduce((a, b) => a + (b || 0), 0) || 1;
+    const bsum = (d.bidv || []).reduce((a, b) => a + (b || 0), 0), asum = (d.askv || []).reduce((a, b) => a + (b || 0), 0);
+    h += '<div style="overflow-x:auto"><table class="lv num ob"><thead><tr><th>委買量</th><th class="r">買價</th><th>賣價</th><th class="r">委賣量</th></tr></thead><tbody>';
+    for (let i = 0; i < 5; i++) {
+      const bv = d.bidv[i] || 0, av = d.askv[i] || 0;
+      h += '<tr><td><span class="obar b" style="width:' + Math.round(bv / tot * 200) + '%"></span>' + (bv || '') + '</td><td class="r up">' + fmtPrice(d.bid[i]) + '</td><td class="down">' + fmtPrice(d.ask[i]) + '</td><td class="r">' + (av || '') + '<span class="obar a" style="width:' + Math.round(av / tot * 200) + '%"></span></td></tr>';
+    }
+    h += '<tr><td><b>' + bsum + '</b></td><td></td><td></td><td class="r"><b>' + asum + '</b></td></tr></tbody></table></div>';
+  }
+  h += '<p class="sub" style="margin-top:8px">分時資料來自 Yahoo 財經、五檔來自證交所基本市況報導，經你的中轉服務取得；可能有數秒延遲，下單請以券商軟體為準。</p>';
+  body.innerHTML = h;
+}
+
+document.addEventListener('click', e => { if (e.target.closest('#intraReload')) { const s = st.stocks[st.sel]; if (s) renderIntraday(s, true); } });
+setInterval(() => {
+  if (!st.proxy || !marketOpen() || document.visibilityState !== 'visible') return;
+  const s = st.stocks[st.sel]; if (s && document.getElementById('intraBody')) renderIntraday(s, true);
+}, 20000);
+(function () {
+  const inp = document.getElementById('proxyUrl'); if (!inp) return;
+  inp.value = st.proxy;
+  inp.addEventListener('change', () => { let v = inp.value.trim(); if (v && !/^https:\/\//.test(v)) v = 'https://' + v; inp.value = v; st.proxy = v; LS.set('proxy', v); st.intra = {}; renderDetail(); });
 })();
 </script>
 </body></html>

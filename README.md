@@ -13,3 +13,15 @@
 ## 聲明
 
 所有演算法都是本工具自行定義，並非任何 APP 或老師的系統。僅供參考，不構成投資建議。
+
+## 盤中即時走勢設定
+
+證交所和 Yahoo 的盤中資料不允許網頁直接讀取，所以需要一個小小的「中轉服務」來代抓。用 Cloudflare Workers 免費方案（每天 10 萬次請求）就夠用，大約 5 分鐘可以完成。
+
+1. 到 [Cloudflare](https://dash.cloudflare.com/sign-up) 註冊或登入，不需要綁信用卡。
+2. 左側選 **Workers & Pages** → **Create** → **Create Worker**，名稱可以取 `stock-proxy`，按 **Deploy**。
+3. 部署完成後按 **Edit code**，把編輯器裡的程式碼全部刪掉，貼上本 repo 的 [`worker/worker.js`](worker/worker.js)，再按右上角 **Deploy**。
+4. 複製這個 Worker 的網址，例如 `https://stock-proxy.你的帳號.workers.dev`。
+5. 打開 [龍虎河流儀](https://ccl0320.github.io/StockAnalysis/)，展開左側的「即時資料設定」，把網址貼到「盤中中轉服務網址」欄位。
+
+完成後，每檔股票都會出現 1 分鐘分時圖和五檔，開盤時間每 20 秒自動更新。這個中轉服務只接受台股代號，不會被拿去代抓其他網站。
