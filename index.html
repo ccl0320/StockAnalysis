@@ -637,6 +637,8 @@ async function loadIntraday(s) {
       for (let i = 0; i <= lastIdx; i++) { if (price[i] == null) price[i] = last; else last = price[i]; }
       const mt = r.meta || {};
       Object.assign(out, { price, vol, prev: mt.chartPreviousClose || mt.previousClose, last: mt.regularMarketPrice, hi: mt.regularMarketDayHigh, lo: mt.regularMarketDayLow });
+      if (mt.regularMarketTime) { const tw = new Date((mt.regularMarketTime + 28800) * 1000).toISOString(); out.yTime = tw.slice(11, 19); out.yDate = tw.slice(0, 10).replace(/-/g, ''); }
+      if (mt.regularMarketVolume) out.yVol = Math.round(mt.regularMarketVolume / 1000);
     }
   }
   if (qt.status === 'fulfilled') {
@@ -650,6 +652,7 @@ async function loadIntraday(s) {
       });
     }
   }
+  if (out.price && !out.qOpen && c.status === 'fulfilled') { const qq = c.value.chart.result[0].indicators.quote[0]; out.qOpen = (qq.open || []).find(x => x != null) || null; }
   if (!out.price && !out.ask) throw new Error('中轉服務沒有回傳資料，請確認網址是否正確。');
   st.intra[s.id] = out; return out;
 }
@@ -680,8 +683,8 @@ function drawIntraday(s, d) {
   const ch = last && prev ? last - prev : 0, cls = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
   let h = '<div class="hero num" style="margin-bottom:6px"><span class="big ' + cls + '">' + fmtPrice(last) + '</span>' +
     '<span class="' + cls + '">' + (ch > 0 ? '▲' : ch < 0 ? '▼' : '') + fmtPrice(Math.abs(ch)) + '（' + (prev ? (ch / prev * 100).toFixed(2) : '0.00') + '%）</span>' +
-    '<span class="meta">' + (d.qDate ? esc(d.qDate.slice(4, 6) + '/' + d.qDate.slice(6)) + ' ' : '') + esc(d.qTime || '') + (marketOpen() ? '・盤中' : '・已收盤') + '</span></div>' +
-    '<div class="kv num"><span><b>開盤</b>' + fmtPrice(d.qOpen) + '</span><span><b>最高</b><span class="up">' + fmtPrice(hi) + '</span></span><span><b>最低</b><span class="down">' + fmtPrice(lo) + '</span></span><span><b>昨收</b>' + fmtPrice(prev) + '</span><span><b>總量</b>' + (d.qVol ? d.qVol.toLocaleString('en-US') + ' 張' : '—') + '</span></div>';
+    '<span class="meta">' + ((d.qDate || d.yDate) ? esc((d.qDate || d.yDate).slice(4, 6) + '/' + (d.qDate || d.yDate).slice(6)) + ' ' : '') + esc(d.qTime || d.yTime || '') + (marketOpen() ? '・盤中' : '・已收盤') + '</span></div>' +
+    '<div class="kv num"><span><b>開盤</b>' + fmtPrice(d.qOpen) + '</span><span><b>最高</b><span class="up">' + fmtPrice(hi) + '</span></span><span><b>最低</b><span class="down">' + fmtPrice(lo) + '</span></span><span><b>昨收</b>' + fmtPrice(prev) + '</span><span><b>總量</b>' + ((d.qVol || d.yVol) ? (d.qVol || d.yVol).toLocaleString('en-US') + ' 張' : '—') + '</span></div>';
   if (d.price) {
     const vals = d.price.filter(v => v != null).concat(prev ? [prev] : []);
     let mn = Math.min(...vals), mx = Math.max(...vals); const pad = Math.max((mx - mn) * 0.12, prev * 0.002);
@@ -705,6 +708,7 @@ function drawIntraday(s, d) {
     }
     h += '<tr><td><b>' + bsum + '</b></td><td></td><td></td><td class="r"><b>' + asum + '</b></td></tr></tbody></table></div>';
   }
+  if (!d.ask) h += '<p class="msg">證交所五檔暫時無法取得，稍後會自動重試。</p>';
   h += '<p class="sub" style="margin-top:8px">分時資料來自 Yahoo 財經、五檔來自證交所基本市況報導，經你的中轉服務取得；可能有數秒延遲，下單請以券商軟體為準。</p>';
   body.innerHTML = h;
 }
@@ -745,12 +749,14 @@ async function loadQuotes() {
   await Promise.all(st.watch.map(async id => {
     const s = st.stocks[id]; if (!s) return;
     try {
-      const j = await fetch(base + '/quote?id=' + encodeURIComponent(id) + '&mkt=' + mktOf(s)).then(r => r.json());
-      const m = j && j.msgArray && j.msgArray[0]; if (!m || !m.d) return;
-      const bid = num(String(m.b || '').split('_')[0]);
-      const last = num(m.z) || (m.trade && num(m.trade.z)) || bid;
-      if (!last) return;
-      st.quotes[id] = { last, prev: num(m.y), open: num(m.o), hi: num(m.h), lo: num(m.l), date: +String(m.d).slice(2), time: m.t || '' };
+      // 報價以 Yahoo 為主（較穩定），證交所只用來顯示五檔
+      const j = await fetch(base + '/chart?id=' + encodeURIComponent(id) + '&mkt=' + mktOf(s)).then(r => r.json());
+      const r = j && j.chart && j.chart.result && j.chart.result[0]; if (!r || !r.meta) return;
+      const mt = r.meta, qq = (r.indicators && r.indicators.quote && r.indicators.quote[0]) || {};
+      const last = num(mt.regularMarketPrice); if (!last || !mt.regularMarketTime) return;
+      const tw = new Date((mt.regularMarketTime + 28800) * 1000).toISOString();
+      const open = (qq.open || []).find(x => x != null);
+      st.quotes[id] = { last, prev: num(mt.chartPreviousClose || mt.previousClose), open: num(open), hi: num(mt.regularMarketDayHigh), lo: num(mt.regularMarketDayLow), date: +tw.slice(2, 10).replace(/-/g, ''), time: tw.slice(11, 19) };
     } catch (e) { }
   }));
   renderList();
