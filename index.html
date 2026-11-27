@@ -376,7 +376,7 @@ const st = {
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cache = {};
-function A(id) { const s = st.stocks[id]; if (!s) return null; if (!cache[id] || cache[id].s !== s) cache[id] = { s, a: analyze(s) }; return cache[id].a; }
+function A(id) { const s = effStock(id); if (!s) return null; if (!cache[id] || cache[id].s !== s) cache[id] = { s, a: analyze(s) }; return cache[id].a; }
 function msg(t, err) { const m = $('#msg'); m.textContent = t || ''; m.className = 'msg' + (err ? ' err' : ''); }
 
 /* ===== SVG 圖表 ===== */
@@ -455,7 +455,7 @@ function renderList() {
   document.querySelectorAll('#modeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === st.mode)));
   const ul = $('#wl'); let h = '';
   for (const id of st.watch) {
-    const s = st.stocks[id];
+    const s = effStock(id);
     if (!s) { h += '<li data-id="' + esc(id) + '"><div><span class="nm">' + esc(id) + '</span><span class="id">載入中或無資料</span></div><span></span><button class="del" data-del="' + esc(id) + '" aria-label="移除 ' + esc(id) + '">×</button></li>'; continue; }
     const a = A(id), d = s.d, c = d[d.length - 1][4], pc = d[d.length - 2] ? d[d.length - 2][4] : c, ch = (c - pc) / pc * 100;
     const t = tempOf(id);
@@ -470,7 +470,7 @@ function renderList() {
 
 /* ===== 渲染：個股 ===== */
 function renderDetail() {
-  const el = $('#detail'); const id = st.sel, s = st.stocks[id];
+  const el = $('#detail'); const id = st.sel, s = effStock(id);
   if (!s) { el.innerHTML = '<section class="card"><h2>選一檔股票</h2><p class="sub">從左側自選清單點一檔股票，這裡會顯示龍虎線、週KD與河流圖。</p></section>'; return; }
   const a = A(id), d = s.d, c = d[d.length - 1][4], pc = d[d.length - 2][4], ch = c - pc;
   const pb = a.pb, pe = a.pe, wk = a.wk, dt = a.dt;
@@ -485,7 +485,7 @@ function renderDetail() {
   }
   let h = '<section class="card"><div class="hero"><div><span class="big">' + esc(s.name) + '</span> <span class="num" style="color:var(--muted)">' + esc(s.id) + '</span></div>' +
     '<div class="num"><span class="big">' + fmtPrice(c) + '</span> <span class="' + (ch >= 0 ? 'up' : 'down') + '">' + (ch >= 0 ? '▲' : '▼') + fmtPrice(Math.abs(ch)) + '（' + (ch / pc * 100).toFixed(2) + '%）</span></div>' +
-    '<div class="meta">' + esc(s.ind || '') + '・資料日 ' + fmtDate(s.asOf) + '・' + (st.source[id] === 'live' ? '即時抓取' : '內建快照') + '</div></div>' +
+    '<div class="meta">' + esc(s.ind || '') + (s.liveBar ? '・盤中即時 ' + esc(st.quotes[id].time || '') + '（指標含今日盤中走勢）' : '・資料日 ' + fmtDate(s.asOf) + '・' + (st.source[id] === 'live' ? '收盤資料' : '內建快照')) + '</div></div>' +
     '<div class="kv num" style="margin-top:6px"><span><b>本益比</b>' + (pe.cur > 0 ? pe.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pe.pct != null ? Math.round(pe.pct * 100) + '%' : '—') + '</span><span><b>淨值比</b>' + (pb.cur > 0 ? pb.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pb.pct != null ? Math.round(pb.pct * 100) + '%' : '—') + '</span><span><b>EPS(近四季)</b>' + (pe.curBase ? pe.curBase.toFixed(2) : '—') + '</span><span><b>每股淨值</b>' + (pb.curBase ? pb.curBase.toFixed(2) : '—') + '</span></div>' +
     '<div class="summary">' +
     cell('① 淨值比河流', gradeChip(pb.grade), pb.fit) + cell('② 本益比河流', gradeChip(pe.grade), pe.fit) + cell('③ 週KD', gradeChip(wk.grade), toneChip(wk.tone, wk.state)) + cell('天龍／地虎', toneChip(dt.tone, dt.state), dt.dragon ? '天龍 ' + fmtPrice(dt.dragon.p) : dt.tiger ? '地虎 ' + fmtPrice(dt.tiger.p) : '') +
@@ -719,5 +719,44 @@ setInterval(() => {
   inp.value = st.proxy;
   inp.addEventListener('change', () => { let v = inp.value.trim(); if (v && !/^https:\/\//.test(v)) v = 'https://' + v; inp.value = v; st.proxy = v; LS.set('proxy', v); st.intra = {}; renderDetail(); });
 })();
+
+/* ===== 自選清單與指標套用盤中報價 ===== */
+st.quotes = {}; st.eff = {};
+function yymmddToIso(n) { const x = String(n).padStart(6, '0'); return '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4); }
+function effStock(id) {
+  const s = st.stocks[id]; if (!s) return null;
+  const q = st.quotes[id];
+  if (!q || !q.last || !q.date || q.date <= s.asOf) return s;
+  const c = st.eff[id]; if (c && c.base === s && c.q === q) return c.s;
+  const bar = [q.date, q.open || q.last, Math.max(q.hi || q.last, q.last), Math.min(q.lo || q.last, q.last), q.last];
+  const d = s.d.concat([bar]);
+  const w = s.w.slice(), lw = w[w.length - 1];
+  if (lw && weekKey(yymmddToIso(lw[0])) === weekKey(yymmddToIso(q.date))) w[w.length - 1] = [q.date, lw[1], Math.max(lw[2], bar[2]), Math.min(lw[3], bar[3]), q.last];
+  else w.push(bar);
+  const v = s.v.slice(), lv = v[v.length - 1];
+  if (lv && lv[1] > 0) { const r = q.last / lv[1]; v.push([q.date, q.last, lv[2] > 0 ? lv[2] * r : 0, lv[3] > 0 ? lv[3] * r : 0]); }
+  const e = Object.assign({}, s, { d, w, v, asOf: q.date, liveBar: true });
+  st.eff[id] = { base: s, q, s: e }; return e;
+}
+async function loadQuotes() {
+  if (!st.proxy) return;
+  const base = st.proxy.replace(/\/+$/, '');
+  const num = x => { const v = parseFloat(x); return isFinite(v) && v > 0 ? v : null; };
+  await Promise.all(st.watch.map(async id => {
+    const s = st.stocks[id]; if (!s) return;
+    try {
+      const j = await fetch(base + '/quote?id=' + encodeURIComponent(id) + '&mkt=' + mktOf(s)).then(r => r.json());
+      const m = j && j.msgArray && j.msgArray[0]; if (!m || !m.d) return;
+      const bid = num(String(m.b || '').split('_')[0]);
+      const last = num(m.z) || (m.trade && num(m.trade.z)) || bid;
+      if (!last) return;
+      st.quotes[id] = { last, prev: num(m.y), open: num(m.o), hi: num(m.h), lo: num(m.l), date: +String(m.d).slice(2), time: m.t || '' };
+    } catch (e) { }
+  }));
+  renderList();
+  const keep = st.intra[st.sel]; renderDetail();
+}
+setTimeout(loadQuotes, 300);
+setInterval(() => { if (st.proxy && marketOpen() && document.visibilityState === 'visible') loadQuotes(); }, 20000);
 </script>
 </body></html>

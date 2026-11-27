@@ -103,3 +103,42 @@ setInterval(() => {
   inp.value = st.proxy;
   inp.addEventListener('change', () => { let v = inp.value.trim(); if (v && !/^https:\/\//.test(v)) v = 'https://' + v; inp.value = v; st.proxy = v; LS.set('proxy', v); st.intra = {}; renderDetail(); });
 })();
+
+/* ===== 自選清單與指標套用盤中報價 ===== */
+st.quotes = {}; st.eff = {};
+function yymmddToIso(n) { const x = String(n).padStart(6, '0'); return '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4); }
+function effStock(id) {
+  const s = st.stocks[id]; if (!s) return null;
+  const q = st.quotes[id];
+  if (!q || !q.last || !q.date || q.date <= s.asOf) return s;
+  const c = st.eff[id]; if (c && c.base === s && c.q === q) return c.s;
+  const bar = [q.date, q.open || q.last, Math.max(q.hi || q.last, q.last), Math.min(q.lo || q.last, q.last), q.last];
+  const d = s.d.concat([bar]);
+  const w = s.w.slice(), lw = w[w.length - 1];
+  if (lw && weekKey(yymmddToIso(lw[0])) === weekKey(yymmddToIso(q.date))) w[w.length - 1] = [q.date, lw[1], Math.max(lw[2], bar[2]), Math.min(lw[3], bar[3]), q.last];
+  else w.push(bar);
+  const v = s.v.slice(), lv = v[v.length - 1];
+  if (lv && lv[1] > 0) { const r = q.last / lv[1]; v.push([q.date, q.last, lv[2] > 0 ? lv[2] * r : 0, lv[3] > 0 ? lv[3] * r : 0]); }
+  const e = Object.assign({}, s, { d, w, v, asOf: q.date, liveBar: true });
+  st.eff[id] = { base: s, q, s: e }; return e;
+}
+async function loadQuotes() {
+  if (!st.proxy) return;
+  const base = st.proxy.replace(/\/+$/, '');
+  const num = x => { const v = parseFloat(x); return isFinite(v) && v > 0 ? v : null; };
+  await Promise.all(st.watch.map(async id => {
+    const s = st.stocks[id]; if (!s) return;
+    try {
+      const j = await fetch(base + '/quote?id=' + encodeURIComponent(id) + '&mkt=' + mktOf(s)).then(r => r.json());
+      const m = j && j.msgArray && j.msgArray[0]; if (!m || !m.d) return;
+      const bid = num(String(m.b || '').split('_')[0]);
+      const last = num(m.z) || (m.trade && num(m.trade.z)) || bid;
+      if (!last) return;
+      st.quotes[id] = { last, prev: num(m.y), open: num(m.o), hi: num(m.h), lo: num(m.l), date: +String(m.d).slice(2), time: m.t || '' };
+    } catch (e) { }
+  }));
+  renderList();
+  const keep = st.intra[st.sel]; renderDetail();
+}
+setTimeout(loadQuotes, 300);
+setInterval(() => { if (st.proxy && marketOpen() && document.visibilityState === 'visible') loadQuotes(); }, 20000);
