@@ -1,5 +1,5 @@
 /* ===== 盤中即時：經由使用者自己部署的 Cloudflare Worker 中轉 ===== */
-const DEFAULT_PROXY = '';
+const DEFAULT_PROXY = 'https://stock-proxy.ccl0320.workers.dev';
 st.proxy = LS.get('proxy', DEFAULT_PROXY) || DEFAULT_PROXY;
 st.intra = {};
 const MINUTES = 271; // 09:00 ~ 13:30
