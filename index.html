@@ -116,6 +116,9 @@ table.lv td.r{text-align:right}
 details.method{font-size:.88rem}
 details.method summary{cursor:pointer;font-weight:700}
 details.method p,details.method li{color:var(--muted)}
+.tv{height:420px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.tv iframe{width:100%;height:100%;border:0;display:block}
+a.pill{color:var(--accent);text-decoration:none;font-size:.82rem}
 .msg{font-size:.82rem;color:var(--muted);min-height:1.2em}
 .msg.err{color:var(--g3)}
 .token{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.8rem;color:var(--muted)}
@@ -341,7 +344,7 @@ function buildStock(info, prices, pers) {
     if (k !== key) { v.push(row); key = k; } else v[v.length - 1] = row;
   }
   const v2 = v.filter((r, i) => (v.length - 1 - i) % 2 === 0);
-  return { id: info.stock_id, name: info.stock_name, ind: info.industry_category, asOf: d.length ? d[d.length - 1][0] : 0, d: d.slice(-260), w: w.slice(-120), v: v2 };
+  return { id: info.stock_id, name: info.stock_name, ind: info.industry_category, mkt: info.type, asOf: d.length ? d[d.length - 1][0] : 0, d: d.slice(-260), w: w.slice(-120), v: v2 };
 }
 async function fmGet(ds, id, start, token) {
   const u = 'https://api.finmindtrade.com/api/v4/data?dataset=' + ds + '&data_id=' + encodeURIComponent(id) + (start ? '&start_date=' + start : '') + (token ? '&token=' + encodeURIComponent(token) : '');
@@ -478,6 +481,9 @@ function renderDetail() {
     '<div class="summary">' +
     cell('① 淨值比河流', gradeChip(pb.grade), pb.fit) + cell('② 本益比河流', gradeChip(pe.grade), pe.fit) + cell('③ 週KD', gradeChip(wk.grade), toneChip(wk.tone, wk.state)) + cell('天龍／地虎', toneChip(dt.tone, dt.state), dt.dragon ? '天龍 ' + fmtPrice(dt.dragon.p) : dt.tiger ? '地虎 ' + fmtPrice(dt.tiger.p) : '') +
     '</div><p class="read ' + (usable.length && usable[0][1] <= 1 ? 'buy' : usable.length && usable[0][1] === 3 ? 'sell' : 'neutral') + '">' + esc(verdict) + '</p></section>';
+  // 盤中走勢：免費的盤中報價來源都不允許網頁直接讀取，先提供外部連結
+  h += '<section class="card"><div class="row spread"><div><h2>盤中即時走勢</h2><p class="sub">本工具使用每日收盤資料；盤中分時圖請開外部頁面</p></div>' +
+    '<a class="pill" href="https://tw.stock.yahoo.com/quote/' + encodeURIComponent(s.id) + '" target="_blank" rel="noopener">在 Yahoo股市看即時走勢 ↗</a></div></section>';
 
   // 卡1：天龍地虎
   const N = d.length, from = Math.max(0, N - 90), bars = d.slice(from), off = from;
@@ -537,6 +543,7 @@ function renderDetail() {
   }
   h += '<div class="fit ' + r.fitTone + '"><b>河流圖適用性：' + r.fit + '</b>' + (r.warns.length ? '<ul>' + r.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '<div style="color:var(--muted)">獲利與評價區間都算穩定，可以參考。</div>') + '</div></section>';
   el.innerHTML = h;
+
   function cell(lab, main, sub) { return '<div class="cell"><span class="lab">' + lab + '</span><span>' + main + '</span><span style="font-size:.78rem;color:var(--muted)">' + (sub || '') + '</span></div>'; }
 }
 function renderStatus() {
