@@ -274,7 +274,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { const li = e.target.closest && e.target.closest('#wl li[data-id]'); if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); li.click(); } });
 $('#addForm').addEventListener('submit', async e => {
-  e.preventDefault(); const id = $('#addId').value.trim().toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(id)) { msg('請輸入 4～6 碼的股票代號。', true); return; }
+  e.preventDefault(); const id = $('#addId').value.replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\s/g, '').toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(id)) { msg('請輸入 4～6 碼的股票或 ETF 代號，例如 2330、0050、00981A。', true); return; }
   if (!st.watch.includes(id)) st.watch.push(id); LS.set('watch', st.watch); st.sel = id; LS.set('sel', id); $('#addId').value = ''; renderAll();
   await refresh([id]);
 });
