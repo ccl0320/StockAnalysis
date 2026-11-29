@@ -20,7 +20,7 @@ function buildStock(info, prices, pers) {
     if (k !== key) { v.push(row); key = k; } else v[v.length - 1] = row;
   }
   const v2 = v.filter((r, i) => (v.length - 1 - i) % 2 === 0);
-  return { id: info.stock_id, name: info.stock_name, ind: info.industry_category, mkt: info.type, asOf: d.length ? d[d.length - 1][0] : 0, d: d.slice(-260), w: w.slice(-120), v: v2 };
+  return { id: info.stock_id, name: info.stock_name, ind: info.industry_category, mkt: info.type, asOf: d.length ? d[d.length - 1][0] : 0, d: d.slice(-260), w: w.slice(-260), v: v2 };
 }
 async function fmGet(ds, id, start, token) {
   const u = 'https://api.finmindtrade.com/api/v4/data?dataset=' + ds + '&data_id=' + encodeURIComponent(id) + (start ? '&start_date=' + start : '') + (token ? '&token=' + encodeURIComponent(token) : '');
@@ -117,9 +117,11 @@ function yearMonth(n) { const s = String(n).padStart(6, '0'); return '20' + s.sl
 /* ===== 渲染：自選清單 ===== */
 function gradeChip(g, label) { return g == null ? '<span class="chip g gx">' + (label || '不適用') + '</span>' : '<span class="chip g g' + g + '">' + GRADES[g] + '</span>'; }
 function toneChip(tone, text) { return '<span class="chip ' + tone + '">' + esc(text) + '</span>'; }
+function pctS(m) { const x = (m - 1) * 100; return (x >= 0 ? '+' : '') + x.toFixed(1) + '%'; }
 function tempOf(id) {
   const a = A(id); if (!a) return null;
   if (st.mode === 'wk') return { g: a.wk.grade, txt: '週K ' + a.wk.k.toFixed(0) };
+  if (a.etf) { const r = a.ma; return { g: r.grade, txt: '均線乖離 ' + (r.cur > 0 ? pctS(r.cur) : '—'), warn: r.fitTone }; }
   const r = a[st.mode]; return { g: r.grade, txt: (st.mode === 'pe' ? '本益比 ' : '淨值比 ') + (r.cur > 0 ? r.cur.toFixed(2) : '—'), warn: r.fitTone };
 }
 function renderList() {
@@ -143,10 +145,10 @@ function renderList() {
 function renderDetail() {
   const el = $('#detail'); const id = st.sel, s = effStock(id);
   if (!s) { el.innerHTML = '<section class="card"><h2>選一檔股票</h2><p class="sub">從左側自選清單點一檔股票，這裡會顯示龍虎線、週KD與河流圖。</p></section>'; return; }
-  const a = A(id), d = s.d, c = d[d.length - 1][4], pc = d[d.length - 2][4], ch = c - pc;
+  const a = A(id), d = s.d, c = d[d.length - 1][4], pc = d[d.length - 2] ? d[d.length - 2][4] : c, ch = c - pc;
   const pb = a.pb, pe = a.pe, wk = a.wk, dt = a.dt;
   // 綜合解讀，依 淨值比 → 本益比 → 週KD
-  const order = [['淨值比', pb.grade, pb.fitTone], ['本益比', pe.grade, pe.fitTone], ['週KD', wk.grade, 'ok']];
+  const order = a.etf ? [['均線乖離', a.ma.grade, a.ma.fitTone], ['週KD', wk.grade, 'ok']] : [['淨值比', pb.grade, pb.fitTone], ['本益比', pe.grade, pe.fitTone], ['週KD', wk.grade, 'ok']];
   const usable = order.filter(o => o[1] != null && o[2] !== 'bad');
   let verdict = '三種溫度計都不適用，請改看龍虎線與基本面。';
   if (usable.length) {
@@ -157,9 +159,10 @@ function renderDetail() {
   let h = '<section class="card"><div class="hero"><div><span class="big">' + esc(s.name) + '</span> <span class="num" style="color:var(--muted)">' + esc(s.id) + '</span></div>' +
     '<div class="num"><span class="big">' + fmtPrice(c) + '</span> <span class="' + (ch >= 0 ? 'up' : 'down') + '">' + (ch >= 0 ? '▲' : '▼') + fmtPrice(Math.abs(ch)) + '（' + (ch / pc * 100).toFixed(2) + '%）</span></div>' +
     '<div class="meta">' + esc(s.ind || '') + (s.liveBar ? '・盤中即時 ' + esc(st.quotes[id].time || '') + '（指標含今日盤中走勢）' : '・資料日 ' + fmtDate(s.asOf) + '・' + (st.source[id] === 'live' ? '收盤資料' : '內建快照')) + '</div></div>' +
-    '<div class="kv num" style="margin-top:6px"><span><b>本益比</b>' + (pe.cur > 0 ? pe.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pe.pct != null ? Math.round(pe.pct * 100) + '%' : '—') + '</span><span><b>淨值比</b>' + (pb.cur > 0 ? pb.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pb.pct != null ? Math.round(pb.pct * 100) + '%' : '—') + '</span><span><b>EPS(近四季)</b>' + (pe.curBase ? pe.curBase.toFixed(2) : '—') + '</span><span><b>每股淨值</b>' + (pb.curBase ? pb.curBase.toFixed(2) : '—') + '</span></div>' +
+    (a.etf ? '<div class="kv num" style="margin-top:6px"><span><b>類型</b>ETF</span><span><b>' + a.ma.L + ' 週均線</b>' + fmtPrice(a.ma.curBase) + '</span><span><b>均線乖離</b>' + (a.ma.cur > 0 ? pctS(a.ma.cur) : '—') + '</span><span><b>歷史分位</b>' + (a.ma.pct != null ? Math.round(a.ma.pct * 100) + '%' : '—') + '</span></div>' :
+    '<div class="kv num" style="margin-top:6px"><span><b>本益比</b>' + (pe.cur > 0 ? pe.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pe.pct != null ? Math.round(pe.pct * 100) + '%' : '—') + '</span><span><b>淨值比</b>' + (pb.cur > 0 ? pb.cur.toFixed(2) : '—') + '</span><span><b>5年分位</b>' + (pb.pct != null ? Math.round(pb.pct * 100) + '%' : '—') + '</span><span><b>EPS(近四季)</b>' + (pe.curBase ? pe.curBase.toFixed(2) : '—') + '</span><span><b>每股淨值</b>' + (pb.curBase ? pb.curBase.toFixed(2) : '—') + '</span></div>') +
     '<div class="summary">' +
-    cell('① 淨值比河流', gradeChip(pb.grade), pb.fit) + cell('② 本益比河流', gradeChip(pe.grade), pe.fit) + cell('③ 週KD', gradeChip(wk.grade), toneChip(wk.tone, wk.state)) + cell('天龍／地虎', toneChip(dt.tone, dt.state), dt.dragon ? '天龍 ' + fmtPrice(dt.dragon.p) : dt.tiger ? '地虎 ' + fmtPrice(dt.tiger.p) : '') +
+    (a.etf ? cell('① 均線乖離河流', gradeChip(a.ma.grade), a.ma.fit) + cell('本益比／淨值比', '<span class="chip neutral">ETF 不適用</span>', '') : cell('① 淨值比河流', gradeChip(pb.grade), pb.fit) + cell('② 本益比河流', gradeChip(pe.grade), pe.fit)) + cell('③ 週KD', gradeChip(wk.grade), toneChip(wk.tone, wk.state)) + cell('天龍／地虎', toneChip(dt.tone, dt.state), dt.dragon ? '天龍 ' + fmtPrice(dt.dragon.p) : dt.tiger ? '地虎 ' + fmtPrice(dt.tiger.p) : '') +
     '</div><p class="read ' + (usable.length && usable[0][1] <= 1 ? 'buy' : usable.length && usable[0][1] === 3 ? 'sell' : 'neutral') + '">' + esc(verdict) + '</p></section>';
   h += intraShell(s);
 
@@ -192,7 +195,7 @@ function renderDetail() {
     '<p class="read ' + wk.tone + '">' + esc(wk.text) + '</p></section>';
 
   // 卡3：河流圖
-  const r = st.riverKind === 'pe' ? pe : pb, V = s.v, vn = V.length;
+  const etf = !!a.etf, r = etf ? a.ma : st.riverKind === 'pe' ? pe : pb, V = etf ? s.w.map(b => [b[0], b[4]]) : s.v, vn = V.length;
   const levels = r.q.map(m => r.base.map(b => b == null ? null : b * m));
   const top = levels[4].filter(x => x != null), closes = V.map(x => x[1]);
   let rmax = Math.max(...closes, ...(top.length ? top : [0])), rmin = Math.min(...closes, ...levels[0].filter(x => x != null));
@@ -201,25 +204,26 @@ function renderDetail() {
   for (let k = 0; k < 4; k++) rItems.push({ type: 'band', lo: levels[k], hi: levels[k + 1], cls: 'b' + k });
   for (let k = 0; k < 5; k++) rItems.push({ type: 'line', vals: levels[k], cls: 'edge' });
   rItems.push({ type: 'line', vals: closes, cls: 'lp' });
-  const mname = st.riverKind === 'pe' ? '本益比' : '淨值比';
-  h += '<section class="card"><div class="row spread"><div><h2>' + mname + '河流圖</h2><p class="sub">近 5 年・每兩週一點・色帶由下而上：特價／便宜／合理／昂貴</p></div>' +
-    '<div class="seg" role="group" aria-label="河流圖種類" id="riverSeg"><button type="button" data-k="pb" aria-pressed="' + (st.riverKind === 'pb') + '">淨值比</button><button type="button" data-k="pe" aria-pressed="' + (st.riverKind === 'pe') + '">本益比</button></div></div>';
+  const mname = etf ? '均線乖離' : st.riverKind === 'pe' ? '本益比' : '淨值比';
+  h += '<section class="card"><div class="row spread"><div><h2>' + mname + '河流圖</h2><p class="sub">' + (etf ? 'ETF 沒有本益比與淨值比，改看股價相對 ' + r.L + ' 週均線的乖離程度・每週一點' : '近 5 年・每兩週一點') + '・色帶由下而上：特價／便宜／合理／昂貴</p></div>' +
+    (etf ? '' : '<div class="seg" role="group" aria-label="河流圖種類" id="riverSeg"><button type="button" data-k="pb" aria-pressed="' + (st.riverKind === 'pb') + '">淨值比</button><button type="button" data-k="pe" aria-pressed="' + (st.riverKind === 'pe') + '">本益比</button></div>') + '</div>';
   if (r.n < 20) {
     h += '<p class="read neutral">歷史資料不足，無法畫出' + mname + '河流圖。</p>';
   } else {
     h += '<div class="chart">' + chart({ n: vn, dates: V.map(x => x[0]), dfmt: yearMonth, label: mname + '河流圖', panels: [{ h: 240, min: rmin - rp, max: rmax + rp, items: rItems }] }) + '</div>' +
       '<div class="legend">' + GRADES.map((g, i) => '<span><i style="background:var(--g' + i + ');height:8px"></i>' + g + '</span>').join('') + '<span><i style="background:var(--ink)"></i>股價</span></div>' +
       '<div class="thermo">' + GRADES.map((g, i) => '<span class="g' + i + (i === r.grade ? ' on' : '') + '">' + g + '</span>').join('') + '</div>' +
-      '<div style="overflow-x:auto"><table class="lv num"><thead><tr><th>等級</th><th>' + mname + '區間</th><th class="r">換算股價（以目前' + (st.riverKind === 'pe' ? 'EPS' : '每股淨值') + '）</th></tr></thead><tbody>' +
+      '<div style="overflow-x:auto"><table class="lv num"><thead><tr><th>等級</th><th>' + mname + '區間</th><th class="r">換算股價（以目前' + (etf ? r.L + ' 週均線' : st.riverKind === 'pe' ? 'EPS' : '每股淨值') + '）</th></tr></thead><tbody>' +
       [0, 1, 2, 3].map(i => {
         const lo = i === 0 ? null : r.q[i], hi = i === 3 ? null : r.q[i + 1];
-        const rng = (lo == null ? '< ' + hi.toFixed(2) : hi == null ? '≥ ' + lo.toFixed(2) : lo.toFixed(2) + '～' + hi.toFixed(2)) + ' 倍';
+        const f = etf ? pctS : x => x.toFixed(2);
+        const rng = (lo == null ? '< ' + f(hi) : hi == null ? '≥ ' + f(lo) : f(lo) + '～' + f(hi)) + (etf ? '' : ' 倍');
         const pr = r.prices ? (lo == null ? '低於 ' + fmtPrice(r.prices[1]) : hi == null ? '高於 ' + fmtPrice(r.prices[3]) : fmtPrice(r.prices[i]) + '～' + fmtPrice(r.prices[i + 1])) : '—';
         return '<tr' + (i === r.grade ? ' style="font-weight:700"' : '') + '><td>' + gradeChip(i) + '</td><td>' + rng + '</td><td class="r">' + pr + '</td></tr>';
       }).join('') + '</tbody></table></div>';
-    h += '<p class="read ' + (r.grade == null ? 'neutral' : r.grade <= 1 ? 'buy' : r.grade === 3 ? 'sell' : 'neutral') + '">目前' + mname + ' ' + (r.cur > 0 ? r.cur.toFixed(2) + ' 倍，位於近 5 年第 ' + Math.round(r.pct * 100) + ' 百分位，屬「' + GRADES[r.grade] + '」。' : '無資料。') + '</p>';
+    h += '<p class="read ' + (r.grade == null ? 'neutral' : r.grade <= 1 ? 'buy' : r.grade === 3 ? 'sell' : 'neutral') + '">目前' + mname + ' ' + (r.cur > 0 ? (etf ? pctS(r.cur) + '（股價 ' + fmtPrice(c) + '／均線 ' + fmtPrice(r.curBase) + '）' : r.cur.toFixed(2) + ' 倍') + '，位於' + (etf && r.n < 200 ? '上市以來' : '近 5 年') + '第 ' + Math.round(r.pct * 100) + ' 百分位，屬「' + GRADES[r.grade] + '」。' : '無資料。') + '</p>';
   }
-  h += '<div class="fit ' + r.fitTone + '"><b>河流圖適用性：' + r.fit + '</b>' + (r.warns.length ? '<ul>' + r.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '<div style="color:var(--muted)">獲利與評價區間都算穩定，可以參考。</div>') + '</div></section>';
+  h += '<div class="fit ' + r.fitTone + '"><b>河流圖適用性：' + r.fit + '</b>' + (r.warns.length ? '<ul>' + r.warns.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>' : '<div style="color:var(--muted)">' + (etf ? '歷史樣本足夠，可以參考。均線乖離只反映價格相對近期的高低，不代表基金本身的價值。' : '獲利與評價區間都算穩定，可以參考。') + '</div>') + '</div></section>';
   el.innerHTML = h;
   renderIntraday(s);
 

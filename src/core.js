@@ -126,17 +126,45 @@ function river(s, kind) {
   } else {
     if (ind.indexOf('金融') >= 0) warns.push('金融股建議以淨值比為主要參考。');
   }
-  if (q[4] / q[0] > 2.6) warns.push('歷史' + (kind === 'pe' ? '本益比' : '淨值比') + '區間過寬（' + q[0].toFixed(1) + '～' + q[4].toFixed(1) + ' 倍），沒有穩定的波浪狀區間，代表市場評價曾大幅重估。');
-  const fit = warns.length === 0 ? '適用' : warns.length === 1 ? '參考性普通' : '不建議使用';
-  const fitTone = warns.length === 0 ? 'ok' : warns.length === 1 ? 'warn' : 'bad';
+  if (sorted.length > 20 && q[4] / q[0] > 2.6) warns.push('歷史' + (kind === 'pe' ? '本益比' : '淨值比') + '區間過寬（' + q[0].toFixed(1) + '～' + q[4].toFixed(1) + ' 倍），沒有穩定的波浪狀區間，代表市場評價曾大幅重估。');
+  if (sorted.length <= 20) warns.unshift('沒有足夠的' + (kind === 'pe' ? '本益比' : '淨值比') + '歷史資料。');
+  const fit = sorted.length <= 20 ? '資料不足' : warns.length === 0 ? '適用' : warns.length === 1 ? '參考性普通' : '不建議使用';
+  const fitTone = sorted.length <= 20 ? 'bad' : warns.length === 0 ? 'ok' : warns.length === 1 ? 'warn' : 'bad';
   const prices = curBase ? q.map(m => m * curBase) : null;
   return { kind, idx, q, cur, curBase, grade, pct, base, warns, fit, fitTone, prices, n: sorted.length };
 }
 
 function fmtPrice(p) { if (p == null || !isFinite(p)) return '—'; return p >= 1000 ? Math.round(p).toLocaleString('en-US') : p >= 100 ? p.toFixed(1).replace(/\.0$/, '') : p.toFixed(2).replace(/0$/, '').replace(/\.$/, ''); }
 
+/* ETF 沒有本益比、淨值比，改用「股價 ÷ 週均線」的比值畫河流圖（均線乖離河流）
+   均線預設 52 週；上市未滿兩年的 ETF 改用 26 週，資料更少時用 13 週 */
+function maRiver(s) {
+  const W = s.w, n = W.length, L = n >= 104 ? 52 : n >= 46 ? 26 : 13;
+  const base = W.map((b, i) => { if (i < L - 1) return null; let t = 0; for (let j = i - L + 1; j <= i; j++) t += W[j][4]; return t / L; });
+  const ratios = W.map((b, i) => base[i] ? b[4] / base[i] : null).filter(x => x != null);
+  const sorted = ratios.slice().sort((a, b) => a - b);
+  const q = RQ.map(p => quantile(sorted, p));
+  const curBase = base[n - 1] || null, cur = curBase ? W[n - 1][4] / curBase : 0;
+  let grade = null;
+  if (cur > 0 && sorted.length > 20) grade = cur < q[1] ? 0 : cur < q[2] ? 1 : cur < q[3] ? 2 : 3;
+  const pct = cur > 0 && sorted.length ? sorted.filter(x => x < cur).length / sorted.length : null;
+  const warns = [];
+  if (L < 52) warns.push('上市時間較短（約 ' + n + ' 週），改用 ' + L + ' 週均線，歷史樣本只有 ' + sorted.length + ' 週，還沒經歷完整的多空循環，分級僅供參考。');
+  else if (sorted.length < 60) warns.push('可用的歷史樣本只有 ' + sorted.length + ' 週，還沒經歷完整的多空循環。');
+  const fit = sorted.length <= 20 ? '資料不足' : warns.length === 0 ? '適用' : warns.length === 1 ? '參考性普通' : '不建議使用';
+  const fitTone = sorted.length <= 20 ? 'bad' : warns.length === 0 ? 'ok' : warns.length === 1 ? 'warn' : 'bad';
+  const prices = curBase ? q.map(m => m * curBase) : null;
+  return { kind: 'ma', L, q, cur, curBase, grade, pct, base, warns, fit, fitTone, prices, n: sorted.length };
+}
+function isEtf(s) {
+  if (/^00/.test(s.id || '') || /ETF|受益/.test(s.ind || '')) return true;
+  return !s.v.some(r => r[2] > 0 || r[3] > 0);
+}
+
 function analyze(s) {
-  return { dt: dragonTiger(s), wk: weeklySignal(s), pb: river(s, 'pb'), pe: river(s, 'pe') };
+  const dt = dragonTiger(s), wk = weeklySignal(s);
+  if (isEtf(s)) { const ma = maRiver(s); return { etf: true, dt, wk, ma, pb: ma, pe: ma }; }
+  return { dt, wk, pb: river(s, 'pb'), pe: river(s, 'pe') };
 }
 
 if (typeof module !== 'undefined') module.exports = { analyze, calcKD, fmtDate, fmtPrice };
